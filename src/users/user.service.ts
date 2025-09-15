@@ -27,9 +27,13 @@ export class UserService {
     });
     if (existingEmail) {
       if (existingEmail.isActive) {
-        throw new ConflictException('Email address is already registered and verified');
+        throw new ConflictException(
+          'Email address is already registered and verified',
+        );
       } else {
-        throw new ConflictException('Email address is already registered but not verified. Please check your email for verification OTP or register with a different email.');
+        throw new ConflictException(
+          'Email address is already registered but not verified. Please check your email for verification OTP or register with a different email.',
+        );
       }
     }
 

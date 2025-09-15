@@ -1,7 +1,6 @@
 import {
   Injectable,
   UnauthorizedException,
-  ConflictException,
   BadRequestException,
   NotFoundException,
 } from '@nestjs/common';
@@ -61,16 +60,39 @@ export class AuthService {
           user.email,
           user.username,
         );
-        
+
         // Store OTP in database with 2-minute expiry
         await this.otpService.storeOTP(user.uuid, otp, 2, 'registration');
       } catch (otpError) {
         console.error('Failed to send OTP for inactive account:', otpError);
       }
-      
+
       // Return user data instead of throwing error - let client handle redirect
       return {
-        accessToken: null, // No token for inactive users
+        success: true,
+        message: 'Verification required. OTP sent to email.',
+        data: {
+          accessToken: null, // No token for inactive users
+          user: {
+            uuid: user.uuid,
+            username: user.username,
+            email: user.email,
+            isActive: user.isActive,
+            otpVerifiedAt: user.otpVerifiedAt?.toISOString(),
+            createdAt: user.createdAt.toISOString(),
+            updatedAt: user.updatedAt.toISOString(),
+          },
+          requiresVerification: true,
+        },
+      };
+    }
+
+    const payload = { email: user.email, sub: user.uuid };
+    return {
+      success: true,
+      message: 'Login successful',
+      data: {
+        accessToken: this.jwtService.sign(payload),
         user: {
           uuid: user.uuid,
           username: user.username,
@@ -80,21 +102,6 @@ export class AuthService {
           createdAt: user.createdAt.toISOString(),
           updatedAt: user.updatedAt.toISOString(),
         },
-        requiresVerification: true,
-      };
-    }
-
-    const payload = { email: user.email, sub: user.uuid };
-    return {
-      accessToken: this.jwtService.sign(payload),
-      user: {
-        uuid: user.uuid,
-        username: user.username,
-        email: user.email,
-        isActive: user.isActive,
-        otpVerifiedAt: user.otpVerifiedAt?.toISOString(),
-        createdAt: user.createdAt.toISOString(),
-        updatedAt: user.updatedAt.toISOString(),
       },
     };
   }
@@ -118,20 +125,23 @@ export class AuthService {
     await this.otpService.storeOTP(user.uuid, otp, 2, 'registration');
 
     return {
+      success: true,
       message:
         'Registration successful! Please check your email for verification OTP.',
-      user: {
-        uuid: user.uuid,
-        username: user.username,
-        email: user.email,
-        isActive: user.isActive,
-        otpVerifiedAt: user.otpVerifiedAt?.toISOString(),
-        createdAt: user.createdAt.toISOString(),
-        updatedAt: user.updatedAt.toISOString(),
-      },
-      otpInfo: {
-        expiresIn: '2 minutes',
-        type: 'registration',
+      data: {
+        user: {
+          uuid: user.uuid,
+          username: user.username,
+          email: user.email,
+          isActive: user.isActive,
+          otpVerifiedAt: user.otpVerifiedAt?.toISOString(),
+          createdAt: user.createdAt.toISOString(),
+          updatedAt: user.updatedAt.toISOString(),
+        },
+        otpInfo: {
+          expiresIn: '2 minutes',
+          type: 'registration',
+        },
       },
     };
   }
@@ -163,20 +173,33 @@ export class AuthService {
 
     try {
       // Activate user account
-      const activatedUser = await this.userService.activateUser(verifyOtpDto.email);
+      const activatedUser = await this.userService.activateUser(
+        verifyOtpDto.email,
+      );
+
+      // Generate access token for the verified user
+      const payload = {
+        email: activatedUser.email,
+        sub: activatedUser.uuid,
+      };
+      const accessToken = this.jwtService.sign(payload);
 
       return {
-        message: 'Registration verified successfully! You can now login.',
-        email: verifyOtpDto.email,
-        otpVerifiedAt: activatedUser.otpVerifiedAt?.toISOString(),
-        user: {
-          uuid: activatedUser.uuid,
-          username: activatedUser.username,
-          email: activatedUser.email,
-          isActive: activatedUser.isActive,
+        success: true,
+        message: 'Registration verified successfully!',
+        data: {
+          accessToken,
+          email: verifyOtpDto.email,
           otpVerifiedAt: activatedUser.otpVerifiedAt?.toISOString(),
-          createdAt: activatedUser.createdAt.toISOString(),
-          updatedAt: activatedUser.updatedAt.toISOString(),
+          user: {
+            uuid: activatedUser.uuid,
+            username: activatedUser.username,
+            email: activatedUser.email,
+            isActive: activatedUser.isActive,
+            otpVerifiedAt: activatedUser.otpVerifiedAt?.toISOString(),
+            createdAt: activatedUser.createdAt.toISOString(),
+            updatedAt: activatedUser.updatedAt.toISOString(),
+          },
         },
       };
     } catch (error) {
@@ -211,12 +234,15 @@ export class AuthService {
     await this.otpService.storeOTP(user.uuid, otp, 2, 'registration');
 
     return {
+      success: true,
       message: 'New OTP sent successfully! Please check your email.',
-      email: user.email,
-      username: user.username,
-      otpInfo: {
-        expiresIn: '2 minutes',
-        type: 'registration',
+      data: {
+        email: user.email,
+        username: user.username,
+        otpInfo: {
+          expiresIn: '2 minutes',
+          type: 'registration',
+        },
       },
     };
   }
